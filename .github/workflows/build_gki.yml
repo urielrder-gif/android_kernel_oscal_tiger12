@@ -1,0 +1,47 @@
+name: Compilar Kernel Oscal Tiger 12 (GKI 5.10)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código fuente
+        uses: actions/checkout@v4
+
+      - name: Instalar dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses5-dev lz4 python3 unzip zip
+
+      - name: Descargar AOSP Clang y Build Tools
+        run: |
+          mkdir -p toolchain
+          git clone --depth=1 https://googlesource.com -b android12-release toolchain/clang
+          git clone --depth=1 https://googlesource.com -b android12-release toolchain/build-tools
+
+      - name: Compilar Imagen GKI
+        run: |
+          export ARCH=arm64
+          export SUBARCH=arm64
+          CLANG_DIR=$(ls -d $PWD/toolchain/clang/clang-r* | head -n 1)
+          export PATH="$CLANG_DIR/bin:$PWD/toolchain/build-tools/linux-x86/bin:$PATH"
+
+          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 gki_defconfig
+          make -j$(nproc --all) O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 Image
+
+      - name: Empaquetar con AnyKernel3
+        run: |
+          git clone --depth=1 https://github.com anykernel
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' anykernel/anykernel.sh
+          sed -i 's/block=\/dev\/block\/platform\/omap\/omap_hsmmc.0\/by-name\/boot;/block=auto;/g' anykernel/anykernel.sh
+          cp out/arch/arm64/boot/Image anykernel/
+          cd anykernel
+          zip -r9 OscalTiger12-GKI-5.10.226.zip *
+
+      - name: Subir Kernel compilado
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kernel-Oscal-Tiger12
+          path: anykernel/OscalTiger12-GKI-5.10.226.zip
